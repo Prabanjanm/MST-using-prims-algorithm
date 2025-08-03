@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Prim's Algorithm Visualizer with Image Input</title>
+  <style>
+    canvas {
+      border: 1px solid #ccc;
+    }
+    #ui {
+      margin-top: 10px;
+      font-family: sans-serif;
+    }
+    #ui input {
+      margin: 4px;
+    }
+  </style>
+</head>
+<body>
+
+<h2>Upload Graph Image and Map It Manually</h2>
+<input type="file" accept="image/*" onchange="loadImage(event)">
+<br><br>
+
+<canvas id="canvas" width="800" height="500"></canvas>
+
+<div id="ui">
+  <p><b>Click on canvas to add/select nodes. Select 2 nodes to define an edge.</b></p>
+  <input id="weightInput" placeholder="Edge weight" type="number">
+  <button onclick="addEdge()">Add Edge</button>
+  <button onclick="runPrims()">Run Prim's</button>
+  <button onclick="resetMST()">Reset MST</button>
+  <p id="stepInfo"></p>
+  <p><b>Total Cost:</b> <span id="totalCost">0</span></p>
+  <button onclick="nextStep()">Next MST Step</button>
+
+  <h4>Nodes</h4>
+  <pre id="nodesList"></pre>
+
+  <h4>Edges</h4>
+  <pre id="edgesList"></pre>
+</div>
+
+<script>
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+
+  let img = new Image();
+  let nodes = [];
+  let edges = [];
+  let selectedNodes = [];
+  let mstSteps = [];
+  let currentStep = 0;
+  let totalCost = 0;
+
+  function loadImage(event) {
+    const file = event.target.files[0];
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      img.onload = () => draw();
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function getNodeAt(x, y) {
+    return nodes.find(n => {
+      const dx = n.x - x;
+      const dy = n.y - y;
+      return Math.sqrt(dx * dx + dy * dy) <= 20;
+    });
+  }
+
+  canvas.addEventListener("click", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    const clickedNode = getNodeAt(x, y);
+
+    if (clickedNode) {
+      if (!selectedNodes.includes(clickedNode.id)) {
+        selectedNodes.push(clickedNode.id);
+        if (selectedNodes.length > 2) selectedNodes.shift(); // keep only last 2
+      }
+    } else {
+      const nodeId = String.fromCharCode(65 + nodes.length);
+      nodes.push({ id: nodeId, x, y });
+    }
+
+    updateUI();
+    draw();
+  });
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (img.src) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    // Draw all edges
+    for (const edge of edges) {
+      const n1 = nodes.find(n => n.id === edge.from);
+      const n2 = nodes.find(n => n.id === edge.to);
+      ctx.beginPath();
+      ctx.moveTo(n1.x, n1.y);
+      ctx.lineTo(n2.x, n2.y);
+      ctx.strokeStyle = "gray";
+      ctx.stroke();
+      ctx.fillStyle = "black";
+      ctx.fillText(edge.weight, (n1.x + n2.x) / 2, (n1.y + n2.y) / 2);
+    }
+
+    // Draw MST edges
+    for (let i = 0; i < currentStep; i++) {
+      const e = mstSteps[i];
+      const n1 = nodes.find(n => n.id === e.from);
+      const n2 = nodes.find(n => n.id === e.to);
+      ctx.beginPath();
+      ctx.moveTo(n1.x, n1.y);
+      ctx.lineTo(n2.x, n2.y);
+      ctx.strokeStyle = "red";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+
+    // Draw nodes
+    for (const node of nodes) {
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, 15, 0, Math.PI * 2);
+      ctx.fillStyle = selectedNodes.includes(node.id) ? "yellow" : "lightblue";
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "black";
+      ctx.fillText(node.id, node.x - 5, node.y + 5);
+    }
+  }
+
+  function updateUI() {
+    document.getElementById("nodesList").innerText =
+      nodes.map(n => `${n.id}: (${n.x}, ${n.y})`).join("\n");
+    document.getElementById("edgesList").innerText =
+      edges.map(e => `${e.from} ↔ ${e.to} = ${e.weight}`).join("\n");
+  }
+
+  function addEdge() {
+    if (selectedNodes.length !== 2) {
+      alert("Select exactly 2 nodes.");
+      return;
+    }
+    const weight = parseInt(document.getElementById("weightInput").value);
+    if (isNaN(weight)) {
+      alert("Enter a valid weight.");
+      return;
+    }
+
+    const [from, to] = selectedNodes;
+    if (edges.some(e => (e.from === from && e.to === to) || (e.from === to && e.to === from))) {
+      alert("Edge already exists.");
+      return;
+    }
+
+    edges.push({ from, to, weight });
+    selectedNodes = [];
+    document.getElementById("weightInput").value = "";
+    updateUI();
+    draw();
+  }
+
+  function runPrims() {
+    const visited = new Set();
+    const all = [...edges];
+    all.sort((a, b) => a.weight - b.weight);
+    const mst = [];
+
+    visited.add(nodes[0].id);
+    while (visited.size < nodes.length) {
+      for (let i = 0; i < all.length; i++) {
+        const e = all[i];
+        if (
+          (visited.has(e.from) && !visited.has(e.to)) ||
+          (visited.has(e.to) && !visited.has(e.from))
+        ) {
+          mst.push(e);
+          visited.add(e.from);
+          visited.add(e.to);
+          all.splice(i, 1);
+          break;
+        }
+      }
+    }
+
+    mstSteps = mst;
+    currentStep = 0;
+    totalCost = 0;
+    document.getElementById("stepInfo").innerText = `Prim's algorithm ready with ${mst.length} steps.`;
+    document.getElementById("totalCost").innerText = totalCost;
+    draw();
+  }
+
+  function nextStep() {
+    if (currentStep < mstSteps.length) {
+      totalCost += mstSteps[currentStep].weight;
+      currentStep++;
+      draw();
+      document.getElementById("totalCost").innerText = totalCost;
+    }
+  }
+
+  function resetMST() {
+    currentStep = 0;
+    totalCost = 0;
+    document.getElementById("totalCost").innerText = totalCost;
+    mstSteps = [];
+    draw();
+  }
+</script>
+
+</body>
+</html>
